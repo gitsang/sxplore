@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -121,6 +123,7 @@ fun ConnectDialog(
     var username by remember { mutableStateOf(initial.username) }
     var password by remember { mutableStateOf(initial.password) }
     var domain by remember { mutableStateOf(initial.domain) }
+    var family by remember { mutableStateOf(initial.addressFamily) }
     var save by remember { mutableStateOf(true) }
     var connecting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -147,6 +150,23 @@ fun ConnectDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(domain, { domain = it }, label = { Text("Domain (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text("Address family", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row {
+                    listOf("auto" to "Auto", "ipv4" to "IPv4", "ipv6" to "IPv6").forEach { (id, label) ->
+                        FilterChip(
+                            selected = family == id,
+                            onClick = { family = id },
+                            label = { Text(label) },
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
+                }
+                Text(
+                    "Auto picks the fastest reachable address: LAN IPv4 at home, public IPv6 when away.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(save, { save = it })
                     Text("Save connection (credentials stored encrypted)", fontSize = 13.sp)
@@ -171,6 +191,7 @@ fun ConnectDialog(
                         username = username.trim(),
                         password = password,
                         domain = domain.trim(),
+                        addressFamily = family,
                     )
                     onConnect(info, save) { err ->
                         if (err == null) onDismiss()

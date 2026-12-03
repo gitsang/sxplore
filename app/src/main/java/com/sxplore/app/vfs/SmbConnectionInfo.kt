@@ -15,6 +15,8 @@ data class SmbConnectionInfo(
     val username: String = "",
     val password: String = "",
     val domain: String = "",
+    /** DNS address family: "auto" (race probes), "ipv4" (A only), "ipv6" (AAAA only). */
+    val addressFamily: String = "auto",
 ) {
     val displayHost: String get() = if (port == 445) host else "$host:$port"
 }

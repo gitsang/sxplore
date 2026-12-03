@@ -14,9 +14,17 @@ import com.hierynomus.smbj.share.DiskShare
 import com.sxplore.app.util.DebugLog
 import java.io.FilterInputStream
 import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.EnumSet
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import com.hierynomus.smbj.share.File as SmbFile
@@ -53,13 +61,58 @@ class SmbVfs(val info: SmbConnectionInfo) : Vfs {
     private var session: Session? = null
     private var share: DiskShare? = null
 
+    /**
+     * Resolve the host ourselves so we can choose A vs AAAA (smbj has no
+     * address-family option). "auto" races short TCP probes against every
+     * resolved address and uses the first reachable one: on the LAN the
+     * private IPv4 answers in milliseconds; away from home only the public
+     * IPv6 answers, so remote access works without changing anything.
+     */
+    private fun resolveTarget(): String {
+        val all = InetAddress.getAllByName(info.host)
+        val usable = all.filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            .ifEmpty { all.toList() }
+        val candidates = when (info.addressFamily) {
+            "ipv4" -> usable.filter { it is Inet4Address }
+            "ipv6" -> usable.filter { it is Inet6Address }
+            else -> usable
+        }
+        if (candidates.isEmpty()) {
+            throw IOException("No ${info.addressFamily.uppercase()} address found for ${info.host}")
+        }
+        if (candidates.size == 1 || info.addressFamily != "auto") {
+            val pick = candidates[0].hostAddress
+            DebugLog.d("SxploreSmb", "address: ${info.host} -> $pick (family=${info.addressFamily})")
+            return pick
+        }
+        val pool = Executors.newFixedThreadPool(candidates.size)
+        return try {
+            val winner = pool.invokeAny(
+                candidates.map { addr ->
+                    Callable {
+                        Socket().use { s -> s.connect(InetSocketAddress(addr, info.port), 2500) }
+                        addr.hostAddress
+                    }
+                },
+                5, TimeUnit.SECONDS,
+            )
+            DebugLog.d("SxploreSmb", "auto address: ${info.host} -> $winner (${candidates.size} candidates)")
+            winner
+        } catch (e: Exception) {
+            DebugLog.w("SxploreSmb", "auto probe failed (${e.message}), trying ${candidates[0].hostAddress}")
+            candidates[0].hostAddress
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     @Synchronized
     private fun share(): DiskShare {
         val s = share
         if (s != null && s.isConnected) return s
         closeQuietly()
         val c = SMBClient(clientConfig)
-        val conn = c.connect(info.host, info.port)
+        val conn = c.connect(resolveTarget(), info.port)
         val auth = if (info.username.isBlank()) {
             AuthenticationContext.anonymous()
         } else {
