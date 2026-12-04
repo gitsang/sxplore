@@ -209,6 +209,15 @@ fun SettingsScreen(vm: AppViewModel) {
                 onChange = { vm.setLiveSpeedEnabled(it) },
             )
 
+            // ---------- Player ----------
+            SubHeader("Player")
+            SwitchRow(
+                title = "Keep controls visible",
+                subtitle = "Never auto-hide the control bar; tap the video to toggle it",
+                checked = settings.keepControlsVisible,
+                onChange = { settings.keepControlsVisible = it },
+            )
+
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
 

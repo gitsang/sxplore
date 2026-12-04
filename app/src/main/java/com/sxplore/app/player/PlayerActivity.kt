@@ -7,11 +7,10 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,22 +20,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -50,7 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,12 +91,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /**
- * Built-in player: Media3/ExoPlayer with folder playlist.
- * SMB files stream through the local proxy (zero download); local files use file://.
+ * Built-in player: Media3/ExoPlayer with folder playlist and fully custom
+ * controls (no native controller, no dimming scrim).
  *
- * Features: 0.5-5x speed, audio/subtitle track selection, external subtitles
- * (.srt/.ass/.ssa/.vtt found next to the video), repeat modes (order / loop
- * playlist / loop one) with automatic next-item playback.
+ * Bottom bar: seek + prev / -10s / play-pause / +10s / next / speed / pin.
+ * Top right: Subtitles, Audio, Repeat dropdowns. Subtitles include embedded
+ * tracks, external files and live AI captions (original / translated /
+ * bilingual). Controls auto-hide unless pinned (settings or pin button);
+ * tapping the video toggles them.
  */
 class PlayerActivity : ComponentActivity() {
 
@@ -105,17 +117,27 @@ class PlayerActivity : ComponentActivity() {
     private var playbackSpeed by mutableFloatStateOf(1f)
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_ALL)
     private var currentTitle by mutableStateOf("")
-    private var showSpeedDialog by mutableStateOf(false)
-    private var showTracksDialog by mutableStateOf(false)
-    private var showExtSubDialog by mutableStateOf(false)
+
+    // Custom controls
+    private var controlsVisible by mutableStateOf(true)
+    private var pinnedControls by mutableStateOf(false)
+    private var subMenuExpanded by mutableStateOf(false)
+    private var audioMenuExpanded by mutableStateOf(false)
+    private var repeatMenuExpanded by mutableStateOf(false)
+    private var speedMenuExpanded by mutableStateOf(false)
+    private var positionMs by mutableStateOf(0L)
+    private var durationMs by mutableStateOf(0L)
+    private var dragFraction by mutableStateOf<Float?>(null)
+    private var selectedTextKey by mutableStateOf("off")
+    private var selectedAudioKey by mutableStateOf("")
 
     private var titles = arrayListOf<String>()
     private var urls = arrayListOf<String>()
     private var subUrls = arrayListOf<String>()
     private var subTitles = arrayListOf<String>()
 
-    // AI live captions
-    private var aiSubsOn by mutableStateOf(false)
+    // AI live captions: off / live / translated / bilingual
+    private var captionMode by mutableStateOf("off")
     private var captionCues by mutableStateOf<List<CaptionCue>>(emptyList())
     private var displayedCue by mutableStateOf<CaptionCue?>(null)
     private var captionStatus by mutableStateOf<String?>(null)
@@ -144,7 +166,8 @@ class PlayerActivity : ComponentActivity() {
 
         val container = (application as SxploreApp).container
         showLiveSpeed = container.settings.showLiveSpeed
-        aiSubsOn = container.settings.aiSubtitlesEnabled
+        pinnedControls = container.settings.keepControlsVisible
+        captionMode = if (container.settings.aiSubtitlesEnabled) container.settings.aiSubtitleMode else "off"
         val speedMonitor = container.proxy.speedMonitor
 
         // Keep Wi-Fi out of power-save while streaming.
@@ -213,7 +236,8 @@ class PlayerActivity : ComponentActivity() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentTitle = titles.getOrElse(p.currentMediaItemIndex) { "" }
-                if (aiSubsOn) startCaptions(p)
+                selectedTextKey = "off"
+                if (captionMode != "off") startCaptions(p)
             }
 
             override fun onPositionDiscontinuity(
@@ -223,7 +247,7 @@ class PlayerActivity : ComponentActivity() {
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     everPlayed = false
-                    if (aiSubsOn) startCaptions(p)
+                    if (captionMode != "off") startCaptions(p)
                 }
             }
 
@@ -233,7 +257,7 @@ class PlayerActivity : ComponentActivity() {
             }
         })
         player = p
-        if (aiSubsOn) startCaptions(p)
+        if (captionMode != "off") startCaptions(p)
 
         setContent {
             LaunchedEffect(Unit) {
@@ -244,10 +268,12 @@ class PlayerActivity : ComponentActivity() {
                     }
                     val pos = player?.currentPosition ?: 0L
                     cachedPositionMs = pos
+                    if (dragFraction == null) {
+                        positionMs = pos
+                        durationMs = (player?.duration ?: 0L).coerceAtLeast(0L)
+                    }
                     // Live-caption style: show the latest cue that has started
-                    // and keep it until a newer one starts. Strict window
-                    // matching showed nothing when inference is slower than
-                    // real-time (cues arrive after their window has passed).
+                    // and keep it until a newer one starts.
                     val cue = captionCues.lastOrNull { it.startMs <= pos + 300 }
                     if (cue != displayedCue || captionCues.size != lastCueCount) {
                         com.sxplore.app.util.DebugLog.d(
@@ -261,87 +287,255 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
+            // Auto-hide unless pinned.
+            LaunchedEffect(controlsVisible, pinnedControls) {
+                if (controlsVisible && !pinnedControls) {
+                    delay(4000)
+                    controlsVisible = false
+                }
+            }
+
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 player = p
-                                useController = true
-                                controllerShowTimeoutMs = 3000
+                                useController = false
                                 setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                                // Settings live in our top-right controls (speed /
-                                // tracks+external subs / repeat). Hide the native
-                                // track-selection entry points to avoid two competing
-                                // menus; keep native transport (play/seek/next/prev).
-                                setShowSubtitleButton(false)
-                                findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)
-                                    ?.visibility = android.view.View.GONE
                             }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    Row(
-                        Modifier.align(Alignment.TopStart).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { finish() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
-                        }
-                        Text(
-                            currentTitle,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
 
-                    // Top-right controls: speed / tracks / repeat + speed badge.
-                    Column(
-                        Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { showSpeedDialog = true }) {
-                                Text("${playbackSpeed}×", color = Color.White, fontSize = 12.sp)
+                    // Tap the video to toggle controls (no scrim anywhere).
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { controlsVisible = !controlsVisible })
                             }
-                            IconButton(onClick = { showTracksDialog = true }) {
-                                Icon(
-                                    Icons.Filled.Subtitles, "Tracks and subtitles",
-                                    Modifier.size(20.dp), tint = Color.White,
-                                )
+                    )
+
+                    if (controlsVisible) {
+                        // ---- Top left: back + title ----
+                        Row(
+                            Modifier.align(Alignment.TopStart).padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { finish() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
                             }
-                            IconButton(onClick = { toggleAiSubs(p) }) {
-                                Icon(
-                                    Icons.Filled.ClosedCaption, "AI live subtitles",
-                                    Modifier.size(20.dp),
-                                    tint = if (aiSubsOn) Color(0xFF64B5F6) else Color.White,
-                                )
-                            }
-                            IconButton(onClick = { cycleRepeat(p) }) {
-                                Icon(
-                                    when (repeatMode) {
-                                        Player.REPEAT_MODE_ONE -> Icons.Filled.RepeatOne
-                                        Player.REPEAT_MODE_ALL -> Icons.Filled.Repeat
-                                        else -> Icons.Filled.PlaylistPlay
-                                    },
-                                    "Repeat mode",
-                                    Modifier.size(20.dp),
-                                    tint = Color.White,
-                                )
-                            }
-                        }
-                        if (showLiveSpeed && (isBuffering || isPlaying)) {
                             Text(
-                                formatSpeed(speedBps),
-                                Modifier
-                                    .background(Color(0x66000000), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                currentTitle,
                                 color = Color.White,
-                                fontSize = 12.sp,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+
+                        // ---- Top right: subtitles / audio / repeat dropdowns ----
+                        Row(
+                            Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box {
+                                IconButton(onClick = { subMenuExpanded = true }) {
+                                    Icon(
+                                        Icons.Filled.Subtitles, "Subtitles",
+                                        Modifier.size(22.dp),
+                                        tint = if (captionMode != "off") Color(0xFF64B5F6) else Color.White,
+                                    )
+                                }
+                                DropdownMenu(expanded = subMenuExpanded, onDismissRequest = { subMenuExpanded = false }) {
+                                    val textGroups = p.currentTracks.groups
+                                        .filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+                                    MenuCheckItem("Off", selectedTextKey == "off" && captionMode == "off") {
+                                        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                                        selectedTextKey = "off"
+                                        setCaptionMode("off", p)
+                                        subMenuExpanded = false
+                                    }
+                                    textGroups.forEachIndexed { gi, g ->
+                                        for (i in 0 until g.length) {
+                                            val f = g.getTrackFormat(i)
+                                            val label = f.label ?: f.language ?: "Subtitle ${i + 1}"
+                                            val key = "g${gi}t$i"
+                                            MenuCheckItem(label, selectedTextKey == key) {
+                                                selectTrack(p, g, i)
+                                                selectedTextKey = key
+                                                setCaptionMode("off", p)
+                                                subMenuExpanded = false
+                                            }
+                                        }
+                                    }
+                                    subTitles.forEachIndexed { i, name ->
+                                        val key = "ext$i"
+                                        MenuCheckItem(name, selectedTextKey == key) {
+                                            applyExternalSubtitle(p, subUrls[i], name)
+                                            selectedTextKey = key
+                                            setCaptionMode("off", p)
+                                            subMenuExpanded = false
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                    MenuCheckItem("Live subtitles", captionMode == "live") {
+                                        setCaptionMode("live", p); subMenuExpanded = false
+                                    }
+                                    MenuCheckItem("Live subtitles (translated)", captionMode == "translated") {
+                                        setCaptionMode("translated", p); subMenuExpanded = false
+                                    }
+                                    MenuCheckItem("Live subtitles (bilingual)", captionMode == "bilingual") {
+                                        setCaptionMode("bilingual", p); subMenuExpanded = false
+                                    }
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { audioMenuExpanded = true }) {
+                                    Icon(Icons.Filled.Audiotrack, "Audio tracks", Modifier.size(22.dp), tint = Color.White)
+                                }
+                                DropdownMenu(expanded = audioMenuExpanded, onDismissRequest = { audioMenuExpanded = false }) {
+                                    val audioGroups = p.currentTracks.groups
+                                        .filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+                                    if (audioGroups.isEmpty()) {
+                                        DropdownMenuItem(text = { Text("No audio tracks") }, onClick = { audioMenuExpanded = false })
+                                    }
+                                    audioGroups.forEachIndexed { gi, g ->
+                                        for (i in 0 until g.length) {
+                                            val f = g.getTrackFormat(i)
+                                            val label = f.label ?: f.language ?: "Track ${i + 1}"
+                                            val key = "a${gi}t$i"
+                                            MenuCheckItem(label, selectedAudioKey == key) {
+                                                selectTrack(p, g, i)
+                                                selectedAudioKey = key
+                                                audioMenuExpanded = false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { repeatMenuExpanded = true }) {
+                                    Icon(
+                                        when (repeatMode) {
+                                            Player.REPEAT_MODE_ONE -> Icons.Filled.RepeatOne
+                                            Player.REPEAT_MODE_ALL -> Icons.Filled.Repeat
+                                            else -> Icons.Filled.PlaylistPlay
+                                        },
+                                        "Repeat mode",
+                                        Modifier.size(22.dp),
+                                        tint = Color.White,
+                                    )
+                                }
+                                DropdownMenu(expanded = repeatMenuExpanded, onDismissRequest = { repeatMenuExpanded = false }) {
+                                    MenuCheckItem("Play in order", repeatMode == Player.REPEAT_MODE_OFF) {
+                                        repeatMode = Player.REPEAT_MODE_OFF; p.repeatMode = repeatMode; repeatMenuExpanded = false
+                                    }
+                                    MenuCheckItem("Loop playlist", repeatMode == Player.REPEAT_MODE_ALL) {
+                                        repeatMode = Player.REPEAT_MODE_ALL; p.repeatMode = repeatMode; repeatMenuExpanded = false
+                                    }
+                                    MenuCheckItem("Loop current", repeatMode == Player.REPEAT_MODE_ONE) {
+                                        repeatMode = Player.REPEAT_MODE_ONE; p.repeatMode = repeatMode; repeatMenuExpanded = false
+                                    }
+                                }
+                            }
+                        }
+
+                        // ---- Bottom control bar (no dimming scrim) ----
+                        Column(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            val dur = durationMs.coerceAtLeast(1L)
+                            val fraction = dragFraction ?: (positionMs.toFloat() / dur).coerceIn(0f, 1f)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    formatTime((dragFraction?.let { it * dur }?.toLong()) ?: positionMs),
+                                    color = Color.White, fontSize = 12.sp,
+                                )
+                                Slider(
+                                    value = fraction,
+                                    onValueChange = { dragFraction = it },
+                                    onValueChangeFinished = {
+                                        dragFraction?.let { p.seekTo((it * dur).toLong()) }
+                                        dragFraction = null
+                                    },
+                                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color.White,
+                                        inactiveTrackColor = Color(0x66FFFFFF),
+                                    ),
+                                )
+                                Text(formatTime(durationMs), color = Color.White, fontSize = 12.sp)
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(onClick = { p.seekToPrevious() }) {
+                                    Icon(Icons.Filled.SkipPrevious, "Previous", tint = Color.White)
+                                }
+                                IconButton(onClick = { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0L)) }) {
+                                    Icon(Icons.Filled.Replay10, "Rewind 10 seconds", tint = Color.White)
+                                }
+                                IconButton(onClick = { p.playWhenReady = !p.playWhenReady }, modifier = Modifier.size(56.dp)) {
+                                    Icon(
+                                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        if (isPlaying) "Pause" else "Play",
+                                        Modifier.size(40.dp),
+                                        tint = Color.White,
+                                    )
+                                }
+                                IconButton(onClick = { p.seekTo(p.currentPosition + 10_000) }) {
+                                    Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White)
+                                }
+                                IconButton(onClick = { p.seekToNext() }) {
+                                    Icon(Icons.Filled.SkipNext, "Next", tint = Color.White)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Box {
+                                    TextButton(onClick = { speedMenuExpanded = true }) {
+                                        Text("${playbackSpeed}×", color = Color.White, fontSize = 13.sp)
+                                    }
+                                    DropdownMenu(expanded = speedMenuExpanded, onDismissRequest = { speedMenuExpanded = false }) {
+                                        SPEEDS.forEach { s ->
+                                            MenuCheckItem("${s}×", playbackSpeed == s) {
+                                                playbackSpeed = s
+                                                p.setPlaybackSpeed(s)
+                                                speedMenuExpanded = false
+                                            }
+                                        }
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    pinnedControls = !pinnedControls
+                                    (application as SxploreApp).container.settings.keepControlsVisible = pinnedControls
+                                }) {
+                                    Icon(
+                                        Icons.Filled.PushPin,
+                                        if (pinnedControls) "Unpin controls" else "Pin controls",
+                                        Modifier.size(20.dp),
+                                        tint = if (pinnedControls) Color(0xFF64B5F6) else Color.White,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Live speed badge (independent of controls visibility).
+                    if (showLiveSpeed && (isBuffering || isPlaying)) {
+                        Text(
+                            formatSpeed(speedBps),
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 56.dp, end = 12.dp)
+                                .background(Color(0x66000000), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                        )
                     }
 
                     // Buffering overlay: progress toward playback start + speed.
@@ -353,10 +547,7 @@ class PlayerActivity : ComponentActivity() {
                                 .padding(horizontal = 24.dp, vertical = 18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                modifier = Modifier.size(36.dp),
-                            )
+                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(36.dp))
                             Spacer(Modifier.height(10.dp))
                             Text("Buffering… $startPct%", color = Color.White, fontSize = 14.sp)
                             Spacer(Modifier.height(4.dp))
@@ -373,11 +564,11 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
 
-                    // AI live captions overlay (original + translation).
+                    // AI live captions overlay, rendered per selected mode.
                     Column(
                         Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 72.dp, start = 16.dp, end = 16.dp),
+                            .padding(bottom = if (controlsVisible) 128.dp else 24.dp, start = 16.dp, end = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         captionStatus?.let { msg ->
@@ -399,18 +590,16 @@ class PlayerActivity : ComponentActivity() {
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Text(
-                                    cue.text,
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    textAlign = TextAlign.Center,
-                                )
-                                cue.translation?.let {
+                                if (captionMode != "translated") {
+                                    Text(cue.text, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+                                }
+                                if (captionMode == "bilingual" && cue.translation != null) {
+                                    Text(cue.translation, color = Color(0xFFE0E0E0), fontSize = 13.sp, textAlign = TextAlign.Center)
+                                }
+                                if (captionMode == "translated") {
                                     Text(
-                                        it,
-                                        color = Color(0xFFE0E0E0),
-                                        fontSize = 13.sp,
-                                        textAlign = TextAlign.Center,
+                                        cue.translation ?: cue.text,
+                                        color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center,
                                     )
                                 }
                             }
@@ -433,53 +622,31 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
-
-            if (showSpeedDialog) {
-                SpeedDialog(
-                    current = playbackSpeed,
-                    onPick = {
-                        playbackSpeed = it
-                        p.setPlaybackSpeed(it)
-                        showSpeedDialog = false
-                    },
-                    onDismiss = { showSpeedDialog = false },
-                )
-            }
-            if (showTracksDialog) {
-                TracksDialog(
-                    player = p,
-                    onDismiss = { showTracksDialog = false },
-                    onLoadExternal = {
-                        showTracksDialog = false
-                        showExtSubDialog = true
-                    },
-                )
-            }
-            if (showExtSubDialog) {
-                ExternalSubtitleDialog(
-                    names = subTitles,
-                    onPick = { i ->
-                        showExtSubDialog = false
-                        applyExternalSubtitle(p, subUrls[i], subTitles[i])
-                    },
-                    onDismiss = { showExtSubDialog = false },
-                )
-            }
         }
     }
 
-    private fun toggleAiSubs(p: ExoPlayer) {
-        aiSubsOn = !aiSubsOn
-        (application as SxploreApp).container.settings.aiSubtitlesEnabled = aiSubsOn
-        if (aiSubsOn) {
+    /** Switch caption mode; live modes (re)start the engine, off stops it. */
+    private fun setCaptionMode(mode: String, p: ExoPlayer) {
+        captionMode = mode
+        val settings = (application as SxploreApp).container.settings
+        settings.aiSubtitlesEnabled = mode != "off"
+        if (mode != "off") {
+            settings.aiSubtitleMode = mode
+            // Avoid double subtitles: disable rendered text tracks while live.
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             startCaptions(p)
         } else {
-            captionEngine?.cancel()
-            captionEngine = null
-            captionCues = emptyList()
-            displayedCue = null
-            captionStatus = null
+            stopCaptions()
         }
+    }
+
+    private fun stopCaptions() {
+        captionEngine?.cancel()
+        captionEngine = null
+        captionCues = emptyList()
+        displayedCue = null
+        captionStatus = null
     }
 
     /** (Re)start the caption engine for the current item at the current position. */
@@ -500,10 +667,15 @@ class PlayerActivity : ComponentActivity() {
             captionStatus = "AI subtitles: download a local Whisper model in Settings"
             return
         }
-        val config = CaptionConfig.from(settings, localPath)
-        if (config == null) {
+        val baseConfig = CaptionConfig.from(settings, localPath)
+        if (baseConfig == null) {
             captionStatus = "AI subtitles: set API base URL and key in Settings"
             return
+        }
+        // Plain live mode never translates; translated/bilingual do when configured.
+        val config = baseConfig.copy(translate = baseConfig.translate && captionMode != "live")
+        if (captionMode != "live" && !config.translate) {
+            captionStatus = "Translation not configured - showing original (Settings -> Translation)"
         }
         val url = urls.getOrElse(p.currentMediaItemIndex) { return }
         cachedPositionMs = p.currentPosition
@@ -518,21 +690,6 @@ class PlayerActivity : ComponentActivity() {
                 runOnUiThread { captionStatus = msg.ifBlank { null } }
             },
         ).also { it.start() }
-    }
-
-    private fun cycleRepeat(p: ExoPlayer) {
-        repeatMode = when (repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
-        p.repeatMode = repeatMode
-        val label = when (repeatMode) {
-            Player.REPEAT_MODE_ALL -> "Loop playlist"
-            Player.REPEAT_MODE_ONE -> "Loop current"
-            else -> "Play in order (no loop)"
-        }
-        Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
     }
 
     /** Attach an external subtitle file to the current item, keeping the playlist. */
@@ -591,6 +748,8 @@ class PlayerActivity : ComponentActivity() {
         private const val START_BUFFER_MS = 2_500
         private const val REBUFFER_BUFFER_MS = 5_000
 
+        private val SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f, 5.0f)
+
         fun makeIntent(
             ctx: Context,
             urls: ArrayList<String>,
@@ -605,85 +764,25 @@ class PlayerActivity : ComponentActivity() {
             putStringArrayListExtra(EXTRA_SUB_URLS, subUrls)
             putStringArrayListExtra(EXTRA_SUB_TITLES, subTitles)
         }
+
+        private fun formatTime(ms: Long): String {
+            val total = (ms / 1000).coerceAtLeast(0L)
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val s = total % 60
+            return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+        }
     }
 }
 
 @Composable
-private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Playback speed") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f, 5.0f).forEach { s ->
-                    Text(
-                        "${s}×" + if (s == current) "  ✓" else "",
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(s) }
-                            .padding(vertical = 10.dp),
-                        fontSize = 15.sp,
-                        fontWeight = if (s == current) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                }
-            }
+private fun MenuCheckItem(label: String, checked: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        onClick = onClick,
+        trailingIcon = {
+            if (checked) Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
         },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun TracksDialog(player: ExoPlayer, onDismiss: () -> Unit, onLoadExternal: () -> Unit) {
-    val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
-    val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Tracks") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Audio", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                if (audioGroups.isEmpty()) {
-                    Text("No audio tracks", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                audioGroups.forEach { g ->
-                    for (i in 0 until g.length) {
-                        val f = g.getTrackFormat(i)
-                        val label = f.label ?: f.language ?: "Track ${i + 1}"
-                        TrackRow(label) { selectTrack(player, g, i) }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Subtitles", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                TrackRow("Off") {
-                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                        .build()
-                }
-                textGroups.forEach { g ->
-                    for (i in 0 until g.length) {
-                        val f = g.getTrackFormat(i)
-                        val label = f.label ?: f.language ?: "Subtitle ${i + 1}"
-                        TrackRow(label) { selectTrack(player, g, i) }
-                    }
-                }
-                TrackRow("Load external subtitle…", onLoadExternal)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun TrackRow(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
-        fontSize = 14.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -694,26 +793,4 @@ private fun selectTrack(player: ExoPlayer, group: Tracks.Group, trackIndex: Int)
         builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
     }
     player.trackSelectionParameters = builder.build()
-}
-
-@Composable
-private fun ExternalSubtitleDialog(names: List<String>, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("External subtitle") },
-        text = {
-            if (names.isEmpty()) {
-                Text(
-                    "No subtitle files (.srt / .ass / .ssa / .vtt) found next to this video.",
-                    fontSize = 13.sp,
-                )
-            } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    names.forEachIndexed { i, n -> TrackRow(n) { onPick(i) } }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }

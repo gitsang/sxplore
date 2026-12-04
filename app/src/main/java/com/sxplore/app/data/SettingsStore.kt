@@ -58,12 +58,26 @@ class SettingsStore(context: Context) {
             prefs.edit().putBoolean("remember_tabs", value).apply()
         }
 
+    /** Player controls stay visible; only tapping the video toggles them. */
+    var keepControlsVisible: Boolean
+        get() = prefs.getBoolean("keep_controls_visible", false)
+        set(value) {
+            prefs.edit().putBoolean("keep_controls_visible", value).apply()
+        }
+
     // ---------- Video / ASR ----------
 
     var aiSubtitlesEnabled: Boolean
         get() = prefs.getBoolean("ai_subs_enabled", false)
         set(value) {
             prefs.edit().putBoolean("ai_subs_enabled", value).apply()
+        }
+
+    /** Last used live-caption mode: live / translated / bilingual. */
+    var aiSubtitleMode: String
+        get() = prefs.getString("ai_subtitle_mode", "bilingual") ?: "bilingual"
+        set(value) {
+            prefs.edit().putString("ai_subtitle_mode", value).apply()
         }
 
     /** Recognition language hint; blank = auto-detect. */
