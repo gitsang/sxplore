@@ -16,3 +16,7 @@
 -dontwarn javax.el.FunctionMapper
 -dontwarn javax.el.ValueExpression
 -dontwarn javax.el.VariableMapper
+# mbassy event bus (smbj dependency): instantiates handler invokers via
+# reflection; R8 must keep its constructors (release SMB connect failed).
+-keep class net.engio.mbassy.** { *; }
+-dontwarn net.engio.mbassy.**
