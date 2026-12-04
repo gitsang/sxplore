@@ -178,18 +178,21 @@ private fun TreeRowItem(
     val dateText = remember(e.lastModified) { formatDate(e.lastModified) }
 
     // Row density: super_compact / compact / normal / spacious.
-    // super_compact & compact are single-line X-plore-style rows;
-    // super_compact ~26dp (27 rows/screen), compact ~36dp (~19 rows).
-    val vPad = when (density) { "super_compact" -> 1.dp; "compact" -> 3.dp; "spacious" -> 10.dp; else -> 6.dp }
-    val indent = when (density) { "super_compact" -> 12.dp; "compact" -> 16.dp; "spacious" -> 22.dp; else -> 18.dp }
-    val iconSize = when (density) { "super_compact" -> 16.dp; "compact" -> 20.dp; "spacious" -> 26.dp; else -> 22.dp }
-    val chevronSize = when (density) { "super_compact" -> 14.dp; "compact" -> 16.dp; "spacious" -> 20.dp; else -> 18.dp }
-    val nameSize = when (density) { "super_compact" -> 13.sp; "compact" -> 14.sp; "spacious" -> 15.sp; else -> 14.sp }
-    val metaSize = when (density) { "super_compact" -> 10.sp; "compact" -> 11.sp; "spacious" -> 12.sp; else -> 11.sp }
-    val checkOuter = when (density) { "super_compact" -> 24.dp; "compact" -> 30.dp; "spacious" -> 44.dp; else -> 36.dp }
-    val checkInner = when (density) { "super_compact" -> 14.dp; "compact" -> 16.dp; "spacious" -> 20.dp; else -> 18.dp }
-    val checkMark = when (density) { "super_compact" -> 11.dp; "compact" -> 13.dp; "spacious" -> 16.dp; else -> 14.dp }
-    val singleLine = density == "super_compact" || density == "compact"
+    // super_compact = single-line ultra dense (~27 rows/screen).
+    // compact = two-line squeezed to the minimum (~24 rows/screen).
+    val vPad = when (density) { "super_compact" -> 1.dp; "compact" -> 1.dp; "spacious" -> 10.dp; else -> 6.dp }
+    val indent = when (density) { "super_compact" -> 12.dp; "compact" -> 12.dp; "spacious" -> 22.dp; else -> 18.dp }
+    val iconSize = when (density) { "super_compact" -> 16.dp; "compact" -> 16.dp; "spacious" -> 26.dp; else -> 22.dp }
+    val chevronSize = when (density) { "super_compact" -> 14.dp; "compact" -> 14.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val nameSize = when (density) { "super_compact" -> 13.sp; "compact" -> 13.sp; "spacious" -> 15.sp; else -> 14.sp }
+    val metaSize = when (density) { "super_compact" -> 10.sp; "compact" -> 10.sp; "spacious" -> 12.sp; else -> 11.sp }
+    val checkOuter = when (density) { "super_compact" -> 24.dp; "compact" -> 24.dp; "spacious" -> 44.dp; else -> 36.dp }
+    val checkInner = when (density) { "super_compact" -> 14.dp; "compact" -> 14.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val checkMark = when (density) { "super_compact" -> 11.dp; "compact" -> 11.dp; "spacious" -> 16.dp; else -> 14.dp }
+    val singleLine = density == "super_compact"
+    // Tight line heights squeeze the two-line compact rows further.
+    val nameLine = if (density == "compact") 15.sp else androidx.compose.ui.unit.TextUnit.Unspecified
+    val metaLine = if (density == "compact") 12.sp else androidx.compose.ui.unit.TextUnit.Unspecified
 
     Row(
         Modifier
@@ -246,13 +249,14 @@ private fun TreeRowItem(
             )
         } else {
             Column(Modifier.weight(1f)) {
-                Text(e.name, fontSize = nameSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(e.name, fontSize = nameSize, lineHeight = nameLine, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // Size (files) or child counts (folders) on the left, date on the right.
                     Text(
                         meta,
                         Modifier.weight(1f),
                         fontSize = metaSize,
+                        lineHeight = metaLine,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -261,6 +265,7 @@ private fun TreeRowItem(
                     Text(
                         dateText,
                         fontSize = metaSize,
+                        lineHeight = metaLine,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
