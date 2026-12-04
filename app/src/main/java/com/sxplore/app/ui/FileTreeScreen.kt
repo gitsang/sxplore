@@ -177,17 +177,19 @@ private fun TreeRowItem(
     val kind = remember(e.name) { StreamProxy.kindOf(e.name) }
     val dateText = remember(e.lastModified) { formatDate(e.lastModified) }
 
-    // Row density: compact / normal / spacious.
-    // Compact is a single-line X-plore-style row (~26dp) to fit ~19 rows/screen.
-    val vPad = when (density) { "compact" -> 1.dp; "spacious" -> 10.dp; else -> 6.dp }
-    val indent = when (density) { "compact" -> 12.dp; "spacious" -> 22.dp; else -> 18.dp }
-    val iconSize = when (density) { "compact" -> 16.dp; "spacious" -> 26.dp; else -> 22.dp }
-    val chevronSize = when (density) { "compact" -> 14.dp; "spacious" -> 20.dp; else -> 18.dp }
-    val nameSize = when (density) { "compact" -> 13.sp; "spacious" -> 15.sp; else -> 14.sp }
-    val metaSize = when (density) { "compact" -> 10.sp; "spacious" -> 12.sp; else -> 11.sp }
-    val checkOuter = when (density) { "compact" -> 24.dp; "spacious" -> 44.dp; else -> 36.dp }
-    val checkInner = when (density) { "compact" -> 14.dp; "spacious" -> 20.dp; else -> 18.dp }
-    val checkMark = when (density) { "compact" -> 11.dp; "spacious" -> 16.dp; else -> 14.dp }
+    // Row density: super_compact / compact / normal / spacious.
+    // super_compact & compact are single-line X-plore-style rows;
+    // super_compact ~26dp (27 rows/screen), compact ~36dp (~19 rows).
+    val vPad = when (density) { "super_compact" -> 1.dp; "compact" -> 3.dp; "spacious" -> 10.dp; else -> 6.dp }
+    val indent = when (density) { "super_compact" -> 12.dp; "compact" -> 16.dp; "spacious" -> 22.dp; else -> 18.dp }
+    val iconSize = when (density) { "super_compact" -> 16.dp; "compact" -> 20.dp; "spacious" -> 26.dp; else -> 22.dp }
+    val chevronSize = when (density) { "super_compact" -> 14.dp; "compact" -> 16.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val nameSize = when (density) { "super_compact" -> 13.sp; "compact" -> 14.sp; "spacious" -> 15.sp; else -> 14.sp }
+    val metaSize = when (density) { "super_compact" -> 10.sp; "compact" -> 11.sp; "spacious" -> 12.sp; else -> 11.sp }
+    val checkOuter = when (density) { "super_compact" -> 24.dp; "compact" -> 30.dp; "spacious" -> 44.dp; else -> 36.dp }
+    val checkInner = when (density) { "super_compact" -> 14.dp; "compact" -> 16.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val checkMark = when (density) { "super_compact" -> 11.dp; "compact" -> 13.dp; "spacious" -> 16.dp; else -> 14.dp }
+    val singleLine = density == "super_compact" || density == "compact"
 
     Row(
         Modifier
@@ -226,7 +228,7 @@ private fun TreeRowItem(
             tint = if (e.isDir) Color(0xFFE8A33D) else MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.width(8.dp))
-        if (density == "compact") {
+        if (singleLine) {
             // Single line: name + size/count on the right (no date line).
             Text(
                 e.name,

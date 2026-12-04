@@ -4,6 +4,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,7 +60,7 @@ import java.io.File
  * Settings page, organized as:
  *   General | Video (ASR / Translation / Network) | Developer
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val container = (vm.getApplication<SxploreApp>()).container
@@ -103,8 +104,13 @@ fun SettingsScreen(vm: AppViewModel) {
             )
             Spacer(Modifier.height(8.dp))
             Text("Layout density", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row {
-                listOf("compact" to "Compact", "normal" to "Normal", "spacious" to "Spacious").forEach { (id, label) ->
+            androidx.compose.foundation.layout.FlowRow {
+                listOf(
+                    "super_compact" to "Super compact",
+                    "compact" to "Compact",
+                    "normal" to "Normal",
+                    "spacious" to "Spacious",
+                ).forEach { (id, label) ->
                     FilterChip(
                         selected = vm.layoutDensity == id,
                         onClick = { vm.updateLayoutDensity(id) },
