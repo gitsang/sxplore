@@ -4,22 +4,22 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +60,7 @@ import java.io.File
  * Settings page, organized as:
  *   General | Video (ASR / Translation / Network) | Developer
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val container = (vm.getApplication<SxploreApp>()).container
@@ -103,20 +103,41 @@ fun SettingsScreen(vm: AppViewModel) {
                 onChange = { settings.rememberTabs = it },
             )
             Spacer(Modifier.height(8.dp))
-            Text("Layout density", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            androidx.compose.foundation.layout.FlowRow {
-                listOf(
-                    "super_compact" to "Super compact",
-                    "compact" to "Compact",
-                    "normal" to "Normal",
-                    "spacious" to "Spacious",
-                ).forEach { (id, label) ->
-                    FilterChip(
-                        selected = vm.layoutDensity == id,
-                        onClick = { vm.updateLayoutDensity(id) },
-                        label = { Text(label) },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
+            var densityExpanded by remember { mutableStateOf(false) }
+            val densityOptions = listOf(
+                "super_compact" to "Super compact",
+                "compact" to "Compact",
+                "normal" to "Normal",
+                "spacious" to "Spacious",
+            )
+            val densityLabel = densityOptions.firstOrNull { it.first == vm.layoutDensity }?.second ?: "Normal"
+            ExposedDropdownMenuBox(expanded = densityExpanded, onExpandedChange = { densityExpanded = it }) {
+                OutlinedTextField(
+                    value = densityLabel,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Layout density", fontSize = 13.sp) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = densityExpanded) },
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                )
+                ExposedDropdownMenu(expanded = densityExpanded, onDismissRequest = { densityExpanded = false }) {
+                    densityOptions.forEach { (id, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                vm.updateLayoutDensity(id)
+                                densityExpanded = false
+                            },
+                            trailingIcon = {
+                                if (vm.layoutDensity == id) {
+                                    Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
