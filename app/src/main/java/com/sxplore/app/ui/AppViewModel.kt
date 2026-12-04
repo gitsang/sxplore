@@ -270,7 +270,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val out = ArrayList<TreeRow>()
         fun walk(list: List<VfsEntry>, depth: Int) {
             val sorted = list.sortedWith(
-                compareByDescending<VfsEntry> { it.isDir }.thenBy { it.name.lowercase() }
+                compareByDescending<VfsEntry> { it.isDir }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
             )
             for (e in sorted) {
                 out.add(TreeRow(e, depth))

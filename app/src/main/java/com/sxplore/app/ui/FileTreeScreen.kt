@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -27,7 +31,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -122,7 +125,30 @@ fun FileTreeScreen(vm: AppViewModel, index: Int) {
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(rows, key = { it.entry.path }) { row ->
-                    TreeRowItem(vm, index, tab, row)
+                    val e = row.entry
+                    // Hoist state reads + cheap stable params so rows skip
+                    // recomposition without deep-equals on the whole tab.
+                    val expanded = e.path in tab.expanded
+                    val loading = e.path in tab.loading
+                    val selected = e.path in tab.selected
+                    val kids = if (e.isDir) tab.children[e.path] else null
+                    val meta = remember(e.size, kids) { leftMeta(e, kids) }
+                    TreeRowItem(
+                        row = row,
+                        expanded = expanded,
+                        loading = loading,
+                        selected = selected,
+                        meta = meta,
+                        onClick = {
+                            // Selection is checkbox-only; taps always keep their
+                            // normal behavior (expand folders / open files).
+                            if (e.isDir) vm.toggleDir(index, e) else vm.openFile(index, e)
+                        },
+                        onLongClick = {
+                            if (e.isDir) vm.dirAction = index to e else vm.fileAction = index to e
+                        },
+                        onCheck = { vm.toggleSelect(index, e.path) },
+                    )
                     HorizontalDivider(thickness = 0.5.dp)
                 }
             }
@@ -132,11 +158,22 @@ fun FileTreeScreen(vm: AppViewModel, index: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TreeRowItem(vm: AppViewModel, index: Int, tab: TabUiState, row: TreeRow) {
+private fun TreeRowItem(
+    row: TreeRow,
+    expanded: Boolean,
+    loading: Boolean,
+    selected: Boolean,
+    meta: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onCheck: () -> Unit,
+) {
     val e = row.entry
-    val expanded = e.path in tab.expanded
-    val loading = e.path in tab.loading
-    val selected = e.path in tab.selected
+    // Cache per-row computations: MimeTypeMap lookups and date formatting
+    // used to run on every (re)composition of every row - the main source
+    // of scroll jank.
+    val kind = remember(e.name) { StreamProxy.kindOf(e.name) }
+    val dateText = remember(e.lastModified) { formatDate(e.lastModified) }
 
     Row(
         Modifier
@@ -144,16 +181,7 @@ private fun TreeRowItem(vm: AppViewModel, index: Int, tab: TabUiState, row: Tree
             .background(
                 if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
             )
-            .combinedClickable(
-                onClick = {
-                    // Selection is checkbox-only; taps always keep their normal
-                    // behavior (expand folders / open files), even mid-selection.
-                    if (e.isDir) vm.toggleDir(index, e) else vm.openFile(index, e)
-                },
-                onLongClick = {
-                    if (e.isDir) vm.dirAction = index to e else vm.fileAction = index to e
-                },
-            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = (4 + row.depth * 18).dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -174,9 +202,9 @@ private fun TreeRowItem(vm: AppViewModel, index: Int, tab: TabUiState, row: Tree
         Icon(
             imageVector = when {
                 e.isDir -> Icons.Filled.Folder
-                StreamProxy.kindOf(e.name) == "video" -> Icons.Filled.Movie
-                StreamProxy.kindOf(e.name) == "audio" -> Icons.Filled.Audiotrack
-                StreamProxy.kindOf(e.name) == "image" -> Icons.Filled.Image
+                kind == "video" -> Icons.Filled.Movie
+                kind == "audio" -> Icons.Filled.Audiotrack
+                kind == "image" -> Icons.Filled.Image
                 else -> Icons.AutoMirrored.Filled.InsertDriveFile
             },
             contentDescription = null,
@@ -189,7 +217,7 @@ private fun TreeRowItem(vm: AppViewModel, index: Int, tab: TabUiState, row: Tree
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // Size (files) or child counts (folders) on the left, date on the right.
                 Text(
-                    leftMeta(e, tab),
+                    meta,
                     Modifier.weight(1f),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -198,17 +226,38 @@ private fun TreeRowItem(vm: AppViewModel, index: Int, tab: TabUiState, row: Tree
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    formatDate(e.lastModified),
+                    dateText,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
         }
-        Checkbox(
-            checked = selected,
-            onCheckedChange = { vm.toggleSelect(index, e.path) },
-        )
+        // Lightweight checkbox: the M3 Checkbox carries animation/ripple
+        // machinery that made every row expensive to compose during flings.
+        Box(
+            Modifier.size(36.dp).clickable(onClick = onCheck),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        RoundedCornerShape(4.dp),
+                    )
+                    .border(
+                        1.5.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        RoundedCornerShape(4.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White)
+                }
+            }
+        }
     }
 }
 
@@ -216,9 +265,9 @@ private fun TreeRowItem(vm: AppViewModel, index: Int, tab: TabUiState, row: Tree
  * Left side of the subtitle: file size, or folder child counts once the
  * folder's children are cached (no extra network requests for counting).
  */
-private fun leftMeta(e: VfsEntry, tab: TabUiState): String {
+private fun leftMeta(e: VfsEntry, kids: List<VfsEntry>?): String {
     if (!e.isDir) return formatSize(e.size)
-    val kids = tab.children[e.path] ?: return ""
+    if (kids == null) return ""
     val nd = kids.count { it.isDir }
     val nf = kids.size - nd
     val dirs = "$nd " + if (nd == 1) "folder" else "folders"
