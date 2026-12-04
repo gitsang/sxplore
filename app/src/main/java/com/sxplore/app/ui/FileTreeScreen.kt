@@ -124,7 +124,7 @@ fun FileTreeScreen(vm: AppViewModel, index: Int) {
                 Text("Empty folder", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(rows, key = { it.entry.path }) { row ->
+                items(rows, key = { it.entry.path }, contentType = { it.entry.isDir }) { row ->
                     val e = row.entry
                     // Hoist state reads + cheap stable params so rows skip
                     // recomposition without deep-equals on the whole tab.

@@ -33,7 +33,12 @@ android {
             versionNameSuffix = "-g$gitHash"
         }
         release {
-            isMinifyEnabled = false
+            // R8-optimized for smooth scrolling; debug-signed so it installs
+            // over existing debug builds seamlessly.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            versionNameSuffix = "-g$gitHash"
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
