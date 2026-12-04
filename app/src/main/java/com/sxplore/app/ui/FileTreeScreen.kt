@@ -178,15 +178,16 @@ private fun TreeRowItem(
     val dateText = remember(e.lastModified) { formatDate(e.lastModified) }
 
     // Row density: compact / normal / spacious.
-    val vPad = when (density) { "compact" -> 3.dp; "spacious" -> 10.dp; else -> 6.dp }
-    val indent = when (density) { "compact" -> 14.dp; "spacious" -> 22.dp; else -> 18.dp }
-    val iconSize = when (density) { "compact" -> 18.dp; "spacious" -> 26.dp; else -> 22.dp }
-    val chevronSize = when (density) { "compact" -> 15.dp; "spacious" -> 20.dp; else -> 18.dp }
+    // Compact is a single-line X-plore-style row (~26dp) to fit ~19 rows/screen.
+    val vPad = when (density) { "compact" -> 1.dp; "spacious" -> 10.dp; else -> 6.dp }
+    val indent = when (density) { "compact" -> 12.dp; "spacious" -> 22.dp; else -> 18.dp }
+    val iconSize = when (density) { "compact" -> 16.dp; "spacious" -> 26.dp; else -> 22.dp }
+    val chevronSize = when (density) { "compact" -> 14.dp; "spacious" -> 20.dp; else -> 18.dp }
     val nameSize = when (density) { "compact" -> 13.sp; "spacious" -> 15.sp; else -> 14.sp }
     val metaSize = when (density) { "compact" -> 10.sp; "spacious" -> 12.sp; else -> 11.sp }
-    val checkOuter = when (density) { "compact" -> 28.dp; "spacious" -> 44.dp; else -> 36.dp }
-    val checkInner = when (density) { "compact" -> 15.dp; "spacious" -> 20.dp; else -> 18.dp }
-    val checkMark = when (density) { "compact" -> 12.dp; "spacious" -> 16.dp; else -> 14.dp }
+    val checkOuter = when (density) { "compact" -> 24.dp; "spacious" -> 44.dp; else -> 36.dp }
+    val checkInner = when (density) { "compact" -> 14.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val checkMark = when (density) { "compact" -> 11.dp; "spacious" -> 16.dp; else -> 14.dp }
 
     Row(
         Modifier
@@ -225,25 +226,43 @@ private fun TreeRowItem(
             tint = if (e.isDir) Color(0xFFE8A33D) else MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(e.name, fontSize = nameSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // Size (files) or child counts (folders) on the left, date on the right.
-                Text(
-                    meta,
-                    Modifier.weight(1f),
-                    fontSize = metaSize,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    dateText,
-                    fontSize = metaSize,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+        if (density == "compact") {
+            // Single line: name + size/count on the right (no date line).
+            Text(
+                e.name,
+                Modifier.weight(1f),
+                fontSize = nameSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                meta,
+                fontSize = metaSize,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(e.name, fontSize = nameSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // Size (files) or child counts (folders) on the left, date on the right.
+                    Text(
+                        meta,
+                        Modifier.weight(1f),
+                        fontSize = metaSize,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        dateText,
+                        fontSize = metaSize,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         // Lightweight checkbox: the M3 Checkbox carries animation/ripple
