@@ -65,6 +65,13 @@ class SettingsStore(context: Context) {
             prefs.edit().putBoolean("keep_controls_visible", value).apply()
         }
 
+    /** File list row density: compact / normal / spacious. */
+    var layoutDensity: String
+        get() = prefs.getString("layout_density", "normal") ?: "normal"
+        set(value) {
+            prefs.edit().putString("layout_density", value).apply()
+        }
+
     // ---------- Video / ASR ----------
 
     var aiSubtitlesEnabled: Boolean

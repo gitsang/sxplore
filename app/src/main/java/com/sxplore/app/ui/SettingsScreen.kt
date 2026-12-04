@@ -18,6 +18,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,6 +101,18 @@ fun SettingsScreen(vm: AppViewModel) {
                 checked = settings.rememberTabs,
                 onChange = { settings.rememberTabs = it },
             )
+            Spacer(Modifier.height(8.dp))
+            Text("Layout density", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row {
+                listOf("compact" to "Compact", "normal" to "Normal", "spacious" to "Spacious").forEach { (id, label) ->
+                    FilterChip(
+                        selected = vm.layoutDensity == id,
+                        onClick = { vm.updateLayoutDensity(id) },
+                        label = { Text(label) },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+            }
 
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()

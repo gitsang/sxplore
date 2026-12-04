@@ -139,6 +139,7 @@ fun FileTreeScreen(vm: AppViewModel, index: Int) {
                         loading = loading,
                         selected = selected,
                         meta = meta,
+                        density = vm.layoutDensity,
                         onClick = {
                             // Selection is checkbox-only; taps always keep their
                             // normal behavior (expand folders / open files).
@@ -164,6 +165,7 @@ private fun TreeRowItem(
     loading: Boolean,
     selected: Boolean,
     meta: String,
+    density: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onCheck: () -> Unit,
@@ -175,6 +177,17 @@ private fun TreeRowItem(
     val kind = remember(e.name) { StreamProxy.kindOf(e.name) }
     val dateText = remember(e.lastModified) { formatDate(e.lastModified) }
 
+    // Row density: compact / normal / spacious.
+    val vPad = when (density) { "compact" -> 3.dp; "spacious" -> 10.dp; else -> 6.dp }
+    val indent = when (density) { "compact" -> 14.dp; "spacious" -> 22.dp; else -> 18.dp }
+    val iconSize = when (density) { "compact" -> 18.dp; "spacious" -> 26.dp; else -> 22.dp }
+    val chevronSize = when (density) { "compact" -> 15.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val nameSize = when (density) { "compact" -> 13.sp; "spacious" -> 15.sp; else -> 14.sp }
+    val metaSize = when (density) { "compact" -> 10.sp; "spacious" -> 12.sp; else -> 11.sp }
+    val checkOuter = when (density) { "compact" -> 28.dp; "spacious" -> 44.dp; else -> 36.dp }
+    val checkInner = when (density) { "compact" -> 15.dp; "spacious" -> 20.dp; else -> 18.dp }
+    val checkMark = when (density) { "compact" -> 12.dp; "spacious" -> 16.dp; else -> 14.dp }
+
     Row(
         Modifier
             .fillMaxWidth()
@@ -182,21 +195,21 @@ private fun TreeRowItem(
                 if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = (4 + row.depth * 18).dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = (4 + row.depth * indent.value).dp, end = 4.dp, top = vPad, bottom = vPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (e.isDir) {
             if (loading) {
-                CircularProgressIndicator(Modifier.size(18.dp).padding(2.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(chevronSize).padding(2.dp), strokeWidth = 2.dp)
             } else {
                 Icon(
                     Icons.Filled.ChevronRight, null,
-                    Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
+                    Modifier.size(chevronSize).rotate(if (expanded) 90f else 0f),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(chevronSize))
         }
         Spacer(Modifier.width(4.dp))
         Icon(
@@ -208,18 +221,18 @@ private fun TreeRowItem(
                 else -> Icons.AutoMirrored.Filled.InsertDriveFile
             },
             contentDescription = null,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(iconSize),
             tint = if (e.isDir) Color(0xFFE8A33D) else MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.name, fontSize = nameSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // Size (files) or child counts (folders) on the left, date on the right.
                 Text(
                     meta,
                     Modifier.weight(1f),
-                    fontSize = 11.sp,
+                    fontSize = metaSize,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -227,7 +240,7 @@ private fun TreeRowItem(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     dateText,
-                    fontSize = 11.sp,
+                    fontSize = metaSize,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -236,12 +249,12 @@ private fun TreeRowItem(
         // Lightweight checkbox: the M3 Checkbox carries animation/ripple
         // machinery that made every row expensive to compose during flings.
         Box(
-            Modifier.size(36.dp).clickable(onClick = onCheck),
+            Modifier.size(checkOuter).clickable(onClick = onCheck),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
-                    .size(18.dp)
+                    .size(checkInner)
                     .background(
                         if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                         RoundedCornerShape(4.dp),
@@ -254,7 +267,7 @@ private fun TreeRowItem(
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
-                    Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White)
+                    Icon(Icons.Filled.Check, null, Modifier.size(checkMark), tint = Color.White)
                 }
             }
         }

@@ -72,10 +72,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // Settings
     var showLiveSpeed by mutableStateOf(container.settings.showLiveSpeed)
     var showSettings by mutableStateOf(false)
+    var layoutDensity by mutableStateOf(container.settings.layoutDensity)
 
     fun setLiveSpeedEnabled(on: Boolean) {
         showLiveSpeed = on
         container.settings.showLiveSpeed = on
+    }
+
+    fun updateLayoutDensity(density: String) {
+        layoutDensity = density
+        container.settings.layoutDensity = density
     }
 
     // Dialog state
